@@ -29,6 +29,26 @@ export const natsEnvSchema = z.object({
 });
 export type NatsEnv = z.infer<typeof natsEnvSchema>;
 
+/** Providers implemented so far. Deliberately excludes 'anthropic'/'bedrock' until those adapters actually exist — an unimplemented provider name should fail validation clearly, not pass and fail later at gateway construction. */
+export const modelProviderNameSchema = z.enum(['fake', 'ollama']);
+
+const httpUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => value.startsWith('http://') || value.startsWith('https://'), {
+    message: 'must be an http:// or https:// URL',
+  });
+
+export const modelEnvSchema = z.object({
+  // Defaults to 'ollama', never to a paid provider — see CLAUDE.md.
+  MODEL_PROVIDER: modelProviderNameSchema.default('ollama'),
+  OLLAMA_BASE_URL: httpUrlSchema.default('http://localhost:11434'),
+  OLLAMA_MODEL: z.string().min(1).default('qwen2.5-coder:3b'),
+  MODEL_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  MODEL_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().default(2048),
+});
+export type ModelEnv = z.infer<typeof modelEnvSchema>;
+
 const baseEnvSchema = z.object({
   NODE_ENV: nodeEnvSchema,
   LOG_LEVEL: logLevelSchema,
@@ -38,12 +58,17 @@ export const apiEnvSchema = baseEnvSchema
   .merge(postgresEnvSchema)
   .merge(redisEnvSchema)
   .merge(natsEnvSchema)
+  .merge(modelEnvSchema)
   .extend({
     API_HOST: z.string().min(1).default('0.0.0.0'),
     API_PORT: portSchema.default(4000),
     HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
   });
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
+
+/** Standalone loader for the model-gateway CLI scripts (`model:check`, `model:smoke`), which need model config only — not Postgres/Redis/NATS credentials. */
+export const modelCliEnvSchema = baseEnvSchema.merge(modelEnvSchema);
+export type ModelCliEnv = z.infer<typeof modelCliEnvSchema>;
 
 export const workerEnvSchema = baseEnvSchema
   .merge(postgresEnvSchema)

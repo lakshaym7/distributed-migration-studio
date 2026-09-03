@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeModelProvider } from './fake-provider.js';
-import { ModelProviderError } from './types.js';
-import type { ModelProvider, ModelRequest } from './types.js';
+import { ModelProviderError, serializeModelProviderError } from './types.js';
+import type { ModelProvider, ModelRequest, ModelStreamEvent } from './types.js';
 
 /**
  * These tests exercise the ModelProvider contract itself (using
@@ -16,6 +16,7 @@ function assertSatisfiesModelProviderContract(provider: ModelProvider): void {
   expect(typeof provider.capabilities.toolCalls).toBe('boolean');
   expect(typeof provider.capabilities.structuredOutput).toBe('boolean');
   expect(typeof provider.generate).toBe('function');
+  expect(typeof provider.generateStream).toBe('function');
 }
 
 describe('ModelProvider contract', () => {
@@ -64,5 +65,36 @@ describe('ModelProvider contract', () => {
     });
 
     expect(error.retryable).toBe(false);
+  });
+
+  it('serializeModelProviderError produces a plain, JSON-safe object', () => {
+    const error = new ModelProviderError({
+      provider: 'ollama',
+      code: 'model_not_found',
+      message: 'Model "x" is not installed',
+      retryable: false,
+    });
+
+    const serialized = serializeModelProviderError(error);
+    expect(serialized).toEqual({
+      provider: 'ollama',
+      code: 'model_not_found',
+      message: 'Model "x" is not installed',
+      retryable: false,
+    });
+    expect(JSON.stringify(serialized)).toContain('model_not_found');
+  });
+
+  it('generateStream() yields a "start" event before any other event', async () => {
+    const provider: ModelProvider = new FakeModelProvider();
+    const events: ModelStreamEvent[] = [];
+    for await (const event of provider.generateStream({
+      model: 'fake-model-1',
+      messages: [{ role: 'user', content: 'ping' }],
+    })) {
+      events.push(event);
+    }
+
+    expect(events[0]?.type).toBe('start');
   });
 });

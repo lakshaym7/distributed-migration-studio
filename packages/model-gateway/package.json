@@ -16,10 +16,22 @@
     "dev": "tsc -p tsconfig.json --watch",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:model-integration": "vitest run --config vitest.integration.config.ts",
+    "model:check": "tsx scripts/model-check.ts",
+    "model:smoke": "tsx scripts/model-smoke.ts",
     "clean": "rimraf dist .turbo"
+  },
+  "dependencies": {
+    "@dms/config": "workspace:*",
+    "@dms/observability": "workspace:*",
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.23.5"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "dotenv": "^16.4.5",
+    "rimraf": "^6.0.1",
+    "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vitest": "^2.1.4"
   }

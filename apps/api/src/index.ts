@@ -7,6 +7,7 @@ import { config as loadDotenv } from 'dotenv';
 import { loadApiEnv } from '@dms/config';
 import { createLogger } from '@dms/observability';
 import type { Logger } from '@dms/observability';
+import { FakeModelProvider, ModelGateway, OllamaProvider } from '@dms/model-gateway';
 import { buildApp } from './app.js';
 import { createPostgresChecker } from './dependencies/postgres.js';
 import { createRedisChecker } from './dependencies/redis.js';
@@ -89,11 +90,33 @@ async function main(): Promise<void> {
     natsConnection ? createNatsChecker(natsConnection, logger) : unavailableNatsChecker(),
   ];
 
+  // Both providers are always registered — 'fake' is free, so registering
+  // it alongside 'ollama' is not an auto-fallback-to-paid concern; which
+  // one is actually used is controlled entirely by MODEL_PROVIDER.
+  const modelGateway = new ModelGateway({
+    providers: [
+      new OllamaProvider({
+        baseUrl: env.OLLAMA_BASE_URL,
+        model: env.OLLAMA_MODEL,
+        timeoutMs: env.MODEL_TIMEOUT_MS,
+        availabilityTimeoutMs: env.HEALTH_CHECK_TIMEOUT_MS,
+      }),
+      new FakeModelProvider(),
+    ],
+    defaultProviderId: env.MODEL_PROVIDER,
+    logger: logger.withCorrelation({ operation: 'model-gateway' }),
+  });
+
   const fastify = await buildApp({
     logger,
     dependencyCheckers,
     healthCheckTimeoutMs: env.HEALTH_CHECK_TIMEOUT_MS,
     startedAt,
+    modelGateway,
+    modelConfig: {
+      provider: env.MODEL_PROVIDER,
+      model: env.MODEL_PROVIDER === 'ollama' ? env.OLLAMA_MODEL : 'fake',
+    },
   });
 
   let shuttingDown = false;

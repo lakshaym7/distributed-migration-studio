@@ -67,5 +67,15 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
     },
   },
+  {
+    // CLI scripts (model:check/model:smoke) print their own report to
+    // stdout by design, and the tool-calling evaluation test reports a
+    // model-behavior finding via console.log rather than a failing
+    // assertion (see the file for why) — both are legitimate console use.
+    files: ['**/scripts/**/*.ts', '**/*.evaluation.test.ts'],
+    rules: {
+      'no-console': 'off',
+    },
+  },
   eslintConfigPrettier,
 );

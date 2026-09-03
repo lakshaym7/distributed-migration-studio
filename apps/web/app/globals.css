@@ -172,3 +172,7 @@ main {
   color: var(--color-text-muted);
   font-size: 0.9rem;
 }
+
+.diagnostic-result {
+  margin-top: 1.25rem;
+}

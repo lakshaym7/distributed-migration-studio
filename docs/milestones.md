@@ -6,54 +6,54 @@ have run successfully.
 
 ## Milestone 1 — Repository Foundation and Local Infrastructure
 
-**Status: complete for everything verifiable without Docker; blocked on
-Docker-dependent verification (see below) because this development machine
-has no Docker installation.** Install, build, typecheck, lint, format,
-and the full unit test suite all pass. The API, worker, and web dashboard
-were each started and manually verified — including the full
-web-to-API vertical flow over real HTTP with CORS — with real
-PostgreSQL/Redis/NATS connections substituted by their absence (verifying
-graceful degradation, since that's the only reachable state here). What
-remains unverified: container health under Docker Compose, and the
-integration test suite that requires it. See the delivery report for the
-exact commands run and their results.
-
-Scope: pnpm/Turborepo monorepo, strict TypeScript, Fastify API with
-liveness/readiness/system-status endpoints, a background worker that
-connects to and gracefully disconnects from PostgreSQL/Redis/NATS, a
+**Status: complete.** pnpm/Turborepo monorepo, strict TypeScript, Fastify
+API with liveness/readiness/system-status endpoints, a background worker
+that connects to and gracefully disconnects from PostgreSQL/Redis/NATS, a
 minimal Next.js dashboard rendering system status, Zod-validated
 configuration, provider-neutral Model Gateway contracts plus a deterministic
-`FakeModelProvider`, structured logging, Docker Compose infrastructure
-(PostgreSQL, Redis, NATS JetStream, Jaeger), and unit/integration test
-scaffolding. No real LLM calls, no authentication, no graph database, no
-agent framework.
+`FakeModelProvider`, structured logging, and Docker Compose infrastructure
+(PostgreSQL, Redis, NATS JetStream, Jaeger).
 
-## Milestone 2 — Demo Microservice System (planned)
+## Milestone 2 — Provider-Independent Model Gateway and Ollama Integration
+
+**Status: complete and fully verified**, including live Ollama generation,
+streaming, structured output, and the tool-calling behavioral evaluation.
+See the delivery report for exact commands and results.
+
+Scope: a real `ModelGateway` service (registration, capability checks,
+structured-output validation, correlated logging, sanitized typed errors,
+no automatic fallback) plus the first real provider — `OllamaProvider`,
+talking to a local Ollama instance's native HTTP API. Closes three gaps
+identified in the Milestone 1 preflight: a provider-options escape hatch
+(validated per-provider, never logged), a real streaming contract
+(`generateStream()` / `ModelStreamEvent`, implemented for both providers),
+and a documented, tested timeout/cancellation contract shared by both
+providers. Adds model status to `GET /api/v1/system/status` and a bounded,
+single-flight-guarded `POST /api/v1/model/diagnostics` endpoint (no
+arbitrary prompts), with a frontend panel for both. Extends
+`packages/config` with validated `MODEL_*`/`OLLAMA_*` configuration. Adds
+`model:check`/`model:smoke`/`model:test:integration` scripts. Still no
+Anthropic or AWS SDK, no paid API call, no MCP, no agent framework.
+
+## Milestone 3 — Demo Microservice System (planned)
 
 A small set of intentionally realistic TypeScript microservices (e.g.
 orders, inventory, notifications) with their own APIs, database schemas,
 and event contracts — the fixture system that later milestones analyze,
 graph, and migrate. Not started.
 
-## Milestone 3 — Repository Analyzer (planned)
+## Milestone 4 — Repository Analyzer (planned)
 
 Deterministic static analysis of a TypeScript microservice system: parsing
 API routes, database schema usage, event producers/consumers, and
 inter-service calls into structured facts. No LLM involvement — this is
 provable, mechanical analysis. Not started.
 
-## Milestone 4 — Architectural Knowledge Graph (planned)
+## Milestone 5 — Architectural Knowledge Graph (planned)
 
 A graph representation built from the analyzer's output, capturing
 services, endpoints, database tables/columns, event topics, and the edges
 between them. Not started.
-
-## Milestone 5 — Model Gateway: Real Providers (planned)
-
-Real `ModelProvider` implementations behind the Milestone 1 contracts:
-Ollama for local development, Anthropic's API, and Claude via Amazon
-Bedrock, selected by explicit configuration — never a silent fallback from
-a free local model to a paid one. Not started.
 
 ## Milestone 6 — MCP Servers (planned)
 
@@ -72,7 +72,11 @@ affected. Not started.
 
 AI-assisted generation of zero-downtime migration plans (expand/contract,
 dual-write, versioned contracts) informed by the blast-radius analysis, with
-Zod-validated structured output. Not started.
+Zod-validated structured output. May add Anthropic and/or Bedrock
+`ModelProvider` adapters at this point if local-only Ollama generation
+proves insufficient for plan quality — see `docs/architecture.md`'s Model
+Gateway boundary for how they'd fit without changing this milestone's
+consumers. Not started.
 
 ## Milestone 9 — Failure Injection and Migration Verification (planned)
 

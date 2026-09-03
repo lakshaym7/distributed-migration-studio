@@ -1,4 +1,4 @@
-export { loadApiEnv, loadWorkerEnv, loadWebEnv } from './env.js';
+export { loadApiEnv, loadWorkerEnv, loadWebEnv, loadModelEnv } from './env.js';
 export { ConfigValidationError } from './errors.js';
 export {
   apiEnvSchema,
@@ -7,7 +7,19 @@ export {
   postgresEnvSchema,
   redisEnvSchema,
   natsEnvSchema,
+  modelEnvSchema,
+  modelCliEnvSchema,
+  modelProviderNameSchema,
   nodeEnvSchema,
   logLevelSchema,
 } from './schemas.js';
-export type { ApiEnv, WebEnv, WorkerEnv, PostgresEnv, RedisEnv, NatsEnv } from './schemas.js';
+export type {
+  ApiEnv,
+  WebEnv,
+  WorkerEnv,
+  PostgresEnv,
+  RedisEnv,
+  NatsEnv,
+  ModelEnv,
+  ModelCliEnv,
+} from './schemas.js';

@@ -19,18 +19,41 @@ sessions. Read it before making changes.
 ## Provider independence
 
 - `packages/model-gateway` defines provider-neutral contracts
-  (`ModelProvider`, `ModelRequest`, `ModelResult`, etc.). No file outside a
-  future `packages/model-gateway/src/providers/*` implementation may import
-  a vendor SDK (`@anthropic-ai/*`, an AWS Bedrock SDK, an Ollama client).
-  Agents, workflows, MCP servers, and application code depend on the
-  `ModelProvider` interface only — never on a concrete provider.
+  (`ModelProvider`, `ModelRequest`, `ModelResult`, `ModelStreamEvent`,
+  etc.) plus `ModelGateway`, the one entry point application code should
+  call. No file outside `packages/model-gateway/src/providers/*` may import
+  a vendor SDK (`@anthropic-ai/*`, an AWS Bedrock SDK, an Ollama client) —
+  `OllamaProvider` talks to Ollama over plain `fetch`, not an SDK, and stays
+  the one file that knows Ollama's wire format. Agents, workflows, MCP
+  servers, and application code depend on `ModelProvider`/`ModelGateway`
+  only — never on a concrete provider.
+- Adding Anthropic or Bedrock support later means adding
+  `providers/anthropic-provider.ts` / `providers/bedrock-provider.ts`
+  implementing the same `ModelProvider` interface `OllamaProvider` already
+  does, registering it with `ModelGateway`, and extending
+  `modelProviderNameSchema` in `packages/config`. It should not require
+  touching `apps/api`, `apps/web`, or `ModelGateway` itself — if it does,
+  something leaked a provider-specific assumption into a provider-neutral
+  layer.
 - Keep MCP (Model Context Protocol) servers architecturally separate from
   the Model Gateway. MCP exposes tools/resources *to* a model client; it is
   not a model provider and must not live inside or depend on
   `packages/model-gateway`.
 - Never silently switch from a free local model (Ollama) to a paid provider
-  (Anthropic API, Bedrock). Provider selection is explicit configuration,
-  never an automatic fallback a user didn't ask for.
+  (Anthropic API, Bedrock). Provider selection is explicit configuration
+  (`MODEL_PROVIDER`), never an automatic fallback a user didn't ask for.
+  `modelProviderNameSchema` only lists providers that are actually
+  implemented — do not add `'anthropic'`/`'bedrock'` to it before the
+  corresponding provider file exists.
+- `packages/model-gateway` never contains a route, an arbitrary-prompt API,
+  or agent-specific prompts. The one API surface that triggers a real
+  generation (`POST /api/v1/model/diagnostics`) accepts no client-supplied
+  prompt, model, base URL, tools, or provider options — every parameter is
+  server-defined. Do not loosen that into a general-purpose inference proxy.
+- The Ollama base URL always comes from validated `packages/config` output
+  (`OLLAMA_BASE_URL`), never from a request field — that's the SSRF
+  boundary for this provider. Keep it that way for future HTTP-based
+  providers too.
 
 ## Analysis and generation
 

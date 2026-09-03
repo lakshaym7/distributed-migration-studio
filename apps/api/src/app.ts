@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import type { AppDependencies } from './types.js';
 import { healthRoutes } from './routes/health.js';
 import { systemStatusRoutes } from './routes/system-status.js';
+import { modelDiagnosticsRoutes } from './routes/model-diagnostics.js';
 
 /**
  * Builds a fully wired Fastify instance without touching process.env or
@@ -17,6 +18,7 @@ export async function buildApp(deps: AppDependencies): Promise<FastifyInstance> 
 
   await fastify.register(healthRoutes, deps);
   await fastify.register(systemStatusRoutes, deps);
+  await fastify.register(modelDiagnosticsRoutes, deps);
 
   fastify.setErrorHandler((error, request, reply) => {
     deps.logger.error(

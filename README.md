@@ -13,31 +13,35 @@ code never depends on a specific vendor SDK.
 
 ## Current milestone status
 
-**Milestone 1 — Repository Foundation and Local Infrastructure.** See
-[`docs/milestones.md`](docs/milestones.md) for the full sequence and
-[`docs/architecture.md`](docs/architecture.md) for how the pieces fit
-together.
+**Milestone 2 — Provider-Independent Model Gateway and Ollama
+Integration.** See [`docs/milestones.md`](docs/milestones.md) for the full
+sequence and [`docs/architecture.md`](docs/architecture.md) for how the
+pieces fit together.
 
-This milestone ships:
+This milestone adds, on top of Milestone 1's foundation:
 
-- A pnpm + Turborepo monorepo (`apps/web`, `apps/api`, `apps/worker`,
-  `packages/*`) with strict TypeScript throughout.
-- A Fastify API with `/health/live`, `/health/ready`, and
-  `/api/v1/system/status`.
-- A background worker that connects to PostgreSQL, Redis, and NATS, and
-  shuts down cleanly.
-- A minimal Next.js dashboard displaying live system status.
-- Zod-validated configuration (`packages/config`) and shared API contracts
-  (`packages/shared-types`).
-- Provider-neutral Model Gateway contracts and a deterministic
-  `FakeModelProvider` (`packages/model-gateway`) — **no real LLM provider is
-  implemented yet.**
-- Docker Compose infrastructure: PostgreSQL, Redis, NATS (JetStream
-  enabled), and Jaeger as a local OTLP-compatible trace viewer.
+- A real `ModelGateway` service (`packages/model-gateway`) — provider
+  registration, capability checks, structured-output validation, correlated
+  logging, sanitized typed errors, no automatic fallback to a paid
+  provider.
+- `OllamaProvider`, the first real `ModelProvider` implementation, talking
+  to a local Ollama instance over its native HTTP API (no SDK dependency).
+  Supports chat generation, streaming, tool definitions and normalized tool
+  calls, structured JSON output validated against a Zod schema, a
+  documented timeout/cancellation contract, and installed-model discovery.
+- Model status folded into `GET /api/v1/system/status`, and a bounded,
+  single-flight-guarded `POST /api/v1/model/diagnostics` endpoint — a fixed,
+  harmless diagnostic request, never an arbitrary-prompt proxy.
+- A "Model Diagnostics" panel in the web dashboard.
+- Validated model configuration in `packages/config`
+  (`MODEL_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MODEL_TIMEOUT_MS`,
+  `MODEL_MAX_OUTPUT_TOKENS`).
+- `pnpm model:check` / `pnpm model:smoke` / `pnpm model:test:integration`.
 
-**No paid model API is used or required in Milestone 1.** Nothing in this
-milestone makes a network call to Anthropic, AWS, OpenAI, or any other
-model provider.
+**No paid model API is used or required.** `MODEL_PROVIDER` defaults to
+`ollama` (free, local) and only `FakeModelProvider` (network-free) and
+`OllamaProvider` are implemented — nothing in this repository imports an
+Anthropic or AWS SDK, and nothing makes a network call to a paid provider.
 
 ## Prerequisites
 
@@ -48,6 +52,12 @@ model provider.
   infrastructure (PostgreSQL, Redis, NATS, Jaeger). Not required to read or
   typecheck the code, but required to run the API/worker against real
   dependencies or to run integration tests.
+- [Ollama](https://ollama.com/) — for running the Model Gateway against a
+  real local model. Not required to read, typecheck, or unit-test the code
+  (unit tests use `FakeModelProvider`); required for `model:check`,
+  `model:smoke`, `model:test:integration`, and for the API's
+  `/api/v1/model/diagnostics` endpoint and system-status model field to
+  report anything other than "unavailable".
 
 ## Installation
 
@@ -85,6 +95,50 @@ Ports are overridable via environment variables (see `.env.example`);
 defaults are chosen to avoid the most common local conflicts
 (`POSTGRES_PORT=5433` rather than the default 5432).
 
+## Running Ollama
+
+1. **Install Ollama** from [ollama.com](https://ollama.com/) (or your
+   platform's package manager). Once installed, it normally runs as a
+   background service and listens on `http://localhost:11434` — the
+   default `OLLAMA_BASE_URL` in `.env.example`.
+2. **(Optional but recommended) redirect model storage before pulling
+   anything**, if your OS drive is short on space — models are several
+   gigabytes each and Ollama's default storage location is under your user
+   profile. Set the `OLLAMA_MODELS` **environment variable** (this is an
+   Ollama setting, not one of this project's `.env` variables) to a
+   directory on a drive with room, then restart Ollama so it picks up the
+   new location:
+
+   ```powershell
+   # Windows (PowerShell) — pick a path on whichever drive has space; this
+   # example uses D: because that's what happened to have room on the
+   # machine this was developed on. Use your own drive/path.
+   [Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "D:\ollama-models", "User")
+   ```
+
+   ```bash
+   # macOS/Linux
+   export OLLAMA_MODELS=/path/with/space/ollama-models
+   ```
+
+3. **Pull the configured model**:
+
+   ```bash
+   ollama pull qwen2.5-coder:3b
+   ```
+
+4. **Verify**:
+
+   ```bash
+   ollama list                # confirms qwen2.5-coder:3b is installed
+   pnpm model:check            # confirms this project can reach it
+   ```
+
+`pnpm model:check` never generates text — it only checks that Ollama is
+reachable and that `OLLAMA_MODEL` is installed. This project **never pulls
+a model automatically**; if the configured model isn't installed, every
+command above reports that clearly instead of silently downloading one.
+
 ## Running the apps
 
 Each app can run directly on the host (infrastructure runs in Docker, apps
@@ -108,14 +162,28 @@ resolve `@dms/*` imports), then starts all watch/dev processes.
 ## Running tests
 
 ```bash
-pnpm test              # unit tests only — no Docker, no network required
-pnpm test:integration  # requires `pnpm infra:up` first
+pnpm test                     # unit tests only — no Docker, no Ollama, no network required
+pnpm test:integration         # requires `pnpm infra:up` first (Postgres/Redis/NATS)
+pnpm model:check              # requires Ollama running + OLLAMA_MODEL installed; checks only, no generation
+pnpm model:smoke              # requires Ollama; makes one small structured generation request
+pnpm model:test:integration   # requires Ollama; live generation, structured output, streaming, tool-call behavior
 ```
 
-Unit tests use fakes (a fake `DependencyChecker`, a fake NATS/Redis/Postgres
-never touched) and never require Docker, paid services, or internet access.
-Integration tests are named `*.integration.test.ts`, excluded from `pnpm
-test`, and only run via `pnpm test:integration` against real infrastructure.
+Unit tests use fakes (a fake `DependencyChecker`, a fake NATS/Redis/Postgres,
+`FakeModelProvider`, and an injected fake `fetch` for `OllamaProvider`) and
+never require Docker, Ollama, paid services, or internet access. Integration
+tests are named `*.integration.test.ts`, excluded from `pnpm test`, and only
+run via `pnpm test:integration` against real infrastructure.
+
+`model:check`/`model:smoke`/`model:test:integration` are separate from
+`test`/`test:integration` on purpose — they need a real, possibly slow local
+model, are never Turborepo-cached, and are invoked directly via
+`pnpm --filter` rather than `turbo run` so they can never be accidentally
+swept into the Docker-only `pnpm test:integration`. Within
+`model:test:integration`, tool-*selection* behavior (whether the small
+local model actually chooses to call a tool) is reported as a separate
+model-behavior evaluation, not conflated with adapter correctness — see
+`packages/model-gateway/src/providers/ollama-tool-calling.evaluation.test.ts`.
 
 ## Other quality commands
 
@@ -137,8 +205,10 @@ pnpm clean           # removes dist/.next/.turbo/node_modules build output
 | API liveness | http://localhost:4000/health/live |
 | API readiness | http://localhost:4000/health/ready |
 | System status | http://localhost:4000/api/v1/system/status |
+| Model diagnostics (`POST`) | http://localhost:4000/api/v1/model/diagnostics |
 | Jaeger UI | http://localhost:16686 |
 | NATS monitoring | http://localhost:8222 |
+| Ollama | http://localhost:11434 |
 
 ## Troubleshooting
 
@@ -166,3 +236,21 @@ pnpm clean           # removes dist/.next/.turbo/node_modules build output
   PostgreSQL/Redis/NATS (integration tests, `pnpm infra:up`, manually
   verifying the API/worker against live dependencies) is blocked until
   Docker is available.
+- **System status / diagnostics report the model as `unavailable`** — run
+  `pnpm model:check` for a precise reason. The two most common causes:
+  Ollama isn't running (start it, or reinstall from
+  [ollama.com](https://ollama.com/)), or `OLLAMA_MODEL` isn't installed
+  (`ollama pull qwen2.5-coder:3b`, or whatever `OLLAMA_MODEL` is set to).
+  This project never pulls a model automatically.
+- **`ollama pull` fails or fills your disk** — set `OLLAMA_MODELS` to a
+  directory on a drive with more room *before* pulling (see **Running
+  Ollama** above), then restart Ollama.
+- **`/api/v1/model/diagnostics` returns `502`** — the response body's
+  `error.code` names the failure category (`timeout`, `model_not_found`,
+  `provider_unavailable`, etc.); `pnpm model:check` and `pnpm model:smoke`
+  give more detail than the API response does (which is deliberately
+  sanitized — no raw connection errors).
+- **A generation request times out** — `MODEL_TIMEOUT_MS` (default
+  120000ms) is generous on purpose for a small local model on modest
+  hardware, especially on a cold model load. If it's still too short,
+  increase it in `.env`.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadApiEnv, loadWebEnv, loadWorkerEnv } from './env.js';
+import { loadApiEnv, loadModelEnv, loadWebEnv, loadWorkerEnv } from './env.js';
 import { ConfigValidationError } from './errors.js';
 
 const validBaseEnv = {
@@ -79,5 +79,68 @@ describe('loadWebEnv', () => {
   it('accepts an overridden API URL', () => {
     const env = loadWebEnv({ NODE_ENV: 'test', NEXT_PUBLIC_API_URL: 'https://api.example.com' });
     expect(env.NEXT_PUBLIC_API_URL).toBe('https://api.example.com');
+  });
+});
+
+describe('loadApiEnv model configuration', () => {
+  it('defaults to the ollama provider with local-dev values, never a paid provider', () => {
+    const env = loadApiEnv(validBaseEnv);
+
+    expect(env.MODEL_PROVIDER).toBe('ollama');
+    expect(env.OLLAMA_BASE_URL).toBe('http://localhost:11434');
+    expect(env.OLLAMA_MODEL).toBe('qwen2.5-coder:3b');
+    expect(env.MODEL_TIMEOUT_MS).toBe(120_000);
+    expect(env.MODEL_MAX_OUTPUT_TOKENS).toBe(2048);
+  });
+
+  it('accepts the fake provider for tests', () => {
+    const env = loadApiEnv({ ...validBaseEnv, MODEL_PROVIDER: 'fake' });
+    expect(env.MODEL_PROVIDER).toBe('fake');
+  });
+});
+
+describe('loadModelEnv', () => {
+  const validModelEnv = { NODE_ENV: 'test', LOG_LEVEL: 'info' };
+
+  it('parses a valid environment without requiring Postgres/Redis/NATS credentials', () => {
+    const env = loadModelEnv(validModelEnv);
+    expect(env.MODEL_PROVIDER).toBe('ollama');
+    expect(env.OLLAMA_MODEL).toBe('qwen2.5-coder:3b');
+  });
+
+  it('rejects an unsupported provider name', () => {
+    expect(() => loadModelEnv({ ...validModelEnv, MODEL_PROVIDER: 'anthropic' })).toThrow(
+      ConfigValidationError,
+    );
+  });
+
+  it('rejects a non-http(s) OLLAMA_BASE_URL', () => {
+    expect(() =>
+      loadModelEnv({ ...validModelEnv, OLLAMA_BASE_URL: 'ftp://localhost:11434' }),
+    ).toThrow(ConfigValidationError);
+  });
+
+  it('rejects a malformed OLLAMA_BASE_URL', () => {
+    expect(() => loadModelEnv({ ...validModelEnv, OLLAMA_BASE_URL: 'not-a-url' })).toThrow(
+      ConfigValidationError,
+    );
+  });
+
+  it('rejects a non-positive MODEL_TIMEOUT_MS', () => {
+    expect(() => loadModelEnv({ ...validModelEnv, MODEL_TIMEOUT_MS: '0' })).toThrow(
+      ConfigValidationError,
+    );
+  });
+
+  it('rejects a non-positive MODEL_MAX_OUTPUT_TOKENS', () => {
+    expect(() => loadModelEnv({ ...validModelEnv, MODEL_MAX_OUTPUT_TOKENS: '-1' })).toThrow(
+      ConfigValidationError,
+    );
+  });
+
+  it('rejects an empty OLLAMA_MODEL', () => {
+    expect(() => loadModelEnv({ ...validModelEnv, OLLAMA_MODEL: '' })).toThrow(
+      ConfigValidationError,
+    );
   });
 });

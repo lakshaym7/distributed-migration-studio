@@ -26,11 +26,37 @@ export const dependencyStatusSchema = z.object({
 });
 export type DependencyStatus = z.infer<typeof dependencyStatusSchema>;
 
+/**
+ * Model provider readiness, reported alongside (not folded into) the
+ * infrastructure dependency checks — a down Ollama doesn't mean Postgres is
+ * down, and the two shapes carry different information (installed-model
+ * status has no equivalent for a database).
+ */
+export const modelProviderStatusSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  reachable: z.boolean(),
+  /** Null when reachability itself failed, so "not installed" is never confused with "unknown". */
+  modelInstalled: z.boolean().nullable(),
+  status: dependencyHealthStateSchema,
+  latencyMs: z.number().nonnegative().nullable(),
+  /** Sanitized, user-safe message. Never a raw connection error. */
+  message: z.string().optional(),
+});
+export type ModelProviderStatus = z.infer<typeof modelProviderStatusSchema>;
+
 /** Response contract for GET /api/v1/system/status, shared by apps/api and apps/web. */
 export const systemStatusResponseSchema = z.object({
   status: systemHealthStateSchema,
   checkedAt: z.string().datetime(),
   dependencies: z.array(dependencyStatusSchema),
+  /**
+   * Optional so older fixtures/consumers of this schema stay valid — the
+   * live API always populates it, but the overall `status` above is
+   * deliberately derived from `dependencies` only (see
+   * `deriveSystemHealthState`); model readiness is reported, not gated on.
+   */
+  model: modelProviderStatusSchema.optional(),
 });
 export type SystemStatusResponse = z.infer<typeof systemStatusResponseSchema>;
 

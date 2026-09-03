@@ -1,4 +1,5 @@
 import { SystemStatusPanel } from './components/SystemStatusPanel';
+import { ModelDiagnosticsPanel } from './components/ModelDiagnosticsPanel';
 
 export default function HomePage() {
   return (
@@ -13,6 +14,7 @@ export default function HomePage() {
       </header>
 
       <SystemStatusPanel />
+      <ModelDiagnosticsPanel />
     </main>
   );
 }

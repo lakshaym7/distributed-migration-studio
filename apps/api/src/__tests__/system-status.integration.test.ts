@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import Redis from 'ioredis';
 import { connect } from 'nats';
 import { createLogger } from '@dms/observability';
+import { FakeModelProvider, ModelGateway } from '@dms/model-gateway';
 import { buildApp } from '../app.js';
 import { createPostgresChecker } from '../dependencies/postgres.js';
 import { createRedisChecker } from '../dependencies/redis.js';
@@ -41,6 +42,15 @@ describe('system status against real infrastructure', () => {
     });
     const natsConnection = await connect({ servers: env.NATS_URL, timeout: 5000 });
 
+    // This suite exercises infra (Postgres/Redis/NATS) integration, not
+    // Ollama — the model gateway here is FakeModelProvider. Live Ollama
+    // integration lives in packages/model-gateway (pnpm model:test:integration).
+    const modelGateway = new ModelGateway({
+      providers: [new FakeModelProvider()],
+      defaultProviderId: 'fake',
+      logger,
+    });
+
     const app = await buildApp({
       logger,
       dependencyCheckers: [
@@ -50,6 +60,8 @@ describe('system status against real infrastructure', () => {
       ],
       healthCheckTimeoutMs: 2000,
       startedAt: Date.now(),
+      modelGateway,
+      modelConfig: { provider: 'fake', model: 'fake' },
     });
 
     const response = await app.inject({ method: 'GET', url: '/api/v1/system/status' });
@@ -60,6 +72,7 @@ describe('system status against real infrastructure', () => {
     expect(body.dependencies.every((dep: { status: string }) => dep.status === 'healthy')).toBe(
       true,
     );
+    expect(body.model.status).toBe('healthy');
 
     await app.close();
     await Promise.allSettled([pgPool.end(), redis.quit(), natsConnection.close()]);

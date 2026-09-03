@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { ConfigValidationError } from './errors.js';
-import { apiEnvSchema, webEnvSchema, workerEnvSchema } from './schemas.js';
-import type { ApiEnv, WebEnv, WorkerEnv } from './schemas.js';
+import { apiEnvSchema, modelCliEnvSchema, webEnvSchema, workerEnvSchema } from './schemas.js';
+import type { ApiEnv, ModelCliEnv, WebEnv, WorkerEnv } from './schemas.js';
 
 function parse<T extends z.ZodTypeAny>(
   schema: T,
@@ -41,4 +41,14 @@ export function loadWorkerEnv(env: NodeJS.ProcessEnv = process.env): WorkerEnv {
  */
 export function loadWebEnv(env: NodeJS.ProcessEnv = process.env): WebEnv {
   return parse(webEnvSchema, 'web', env);
+}
+
+/**
+ * Loads and validates just the model-related environment — used by the
+ * standalone `model:check`/`model:smoke` scripts, which need
+ * `OLLAMA_BASE_URL`/`OLLAMA_MODEL`/etc. but not Postgres/Redis/NATS
+ * credentials.
+ */
+export function loadModelEnv(env: NodeJS.ProcessEnv = process.env): ModelCliEnv {
+  return parse(modelCliEnvSchema, 'model', env);
 }

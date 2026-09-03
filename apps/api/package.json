@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@dms/config": "workspace:*",
+    "@dms/model-gateway": "workspace:*",
     "@dms/observability": "workspace:*",
     "@dms/shared-types": "workspace:*",
     "@fastify/cors": "^10.0.1",

@@ -7,6 +7,11 @@ export async function systemStatusRoutes(
   deps: AppDependencies,
 ): Promise<void> {
   fastify.get('/api/v1/system/status', async () =>
-    getSystemStatus(deps.dependencyCheckers, deps.healthCheckTimeoutMs),
+    getSystemStatus(
+      deps.dependencyCheckers,
+      deps.healthCheckTimeoutMs,
+      deps.modelGateway,
+      deps.modelConfig,
+    ),
   );
 }
