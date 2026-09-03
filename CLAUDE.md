@@ -1,0 +1,66 @@
+# Instructions for Claude Code sessions
+
+This file carries durable rules for working in this repository across
+sessions. Read it before making changes.
+
+## Scope discipline
+
+- Work on only the milestone you were asked to work on. Check
+  `docs/milestones.md` for what's in scope and what's explicitly deferred.
+  Do not start a future milestone's components (demo microservices,
+  repository analyzer, MCP servers, AI agents, graph engine, failure
+  injector) as a side effect of the current one.
+- Inspect the repository before editing. Run the equivalent of `git status`
+  and look at what already exists before creating or overwriting files.
+- Preserve existing files and in-progress user changes. If something looks
+  unfamiliar or uncommitted, investigate before deleting or overwriting it.
+- Do not create a Git commit unless explicitly asked to.
+
+## Provider independence
+
+- `packages/model-gateway` defines provider-neutral contracts
+  (`ModelProvider`, `ModelRequest`, `ModelResult`, etc.). No file outside a
+  future `packages/model-gateway/src/providers/*` implementation may import
+  a vendor SDK (`@anthropic-ai/*`, an AWS Bedrock SDK, an Ollama client).
+  Agents, workflows, MCP servers, and application code depend on the
+  `ModelProvider` interface only — never on a concrete provider.
+- Keep MCP (Model Context Protocol) servers architecturally separate from
+  the Model Gateway. MCP exposes tools/resources *to* a model client; it is
+  not a model provider and must not live inside or depend on
+  `packages/model-gateway`.
+- Never silently switch from a free local model (Ollama) to a paid provider
+  (Anthropic API, Bedrock). Provider selection is explicit configuration,
+  never an automatic fallback a user didn't ask for.
+
+## Analysis and generation
+
+- Use deterministic analysis (static parsing, graph traversal, rule-based
+  checks) for anything that is a provable fact about the code — API routes,
+  schema usage, event contracts, call graphs. Reserve LLM calls for
+  genuinely semantic or generative work (summarization, plan narration,
+  ambiguous classification) where a deterministic answer isn't possible.
+- Validate all model output with Zod before it is trusted or persisted.
+  Never assume an LLM response matches the expected shape.
+
+## Verification before claiming completion
+
+- Run the relevant verification (typecheck, lint, tests, build, and — when
+  available — actually starting the affected process) before reporting a
+  task as complete.
+- Never claim a command passed unless you actually executed it and saw it
+  succeed. If a check is blocked (e.g. Docker isn't installed), say so
+  explicitly rather than describing it as passing.
+
+## Conventions established in this repo
+
+- `process.env` is read only through `packages/config` (Zod-validated) or a
+  documented application-specific adapter — never scattered through app
+  code. See `docs/architecture.md` for the exact boundary.
+- Workspace packages never import from applications. There are no circular
+  workspace dependencies.
+- Route handlers and React components stay thin; business logic lives in
+  `services/`/`dependencies/` modules that are unit-testable without a
+  network call, using dependency injection (see `apps/api/src/app.ts`).
+- HTTP responses never include raw error messages, stack traces, or
+  connection strings. Log full detail through `packages/observability`;
+  return sanitized, stable error shapes to clients.

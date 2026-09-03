@@ -1,0 +1,4 @@
+-- Runs once, on first container start, against POSTGRES_DB.
+-- Milestone 1 needs no schema — apps/api and apps/worker only verify
+-- connectivity (`SELECT 1`). Future milestones add real migrations here
+-- (or move to a proper migration tool once there is schema to manage).

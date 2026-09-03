@@ -1,0 +1,81 @@
+name: distributed-migration-studio
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: dms-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-migration_studio}
+      POSTGRES_USER: ${POSTGRES_USER:-migration_studio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-migration_studio_dev_password}
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U $${POSTGRES_USER:-migration_studio} -d $${POSTGRES_DB:-migration_studio}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    container_name: dms-redis
+    restart: unless-stopped
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  nats:
+    image: nats:2-alpine
+    container_name: dms-nats
+    restart: unless-stopped
+    command: ['-js', '-sd', '/data', '-m', '8222']
+    ports:
+      - '${NATS_PORT:-4222}:4222'
+      - '${NATS_MONITOR_PORT:-8222}:8222'
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:8222/healthz']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    container_name: dms-jaeger
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: 'true'
+    ports:
+      - '${JAEGER_UI_PORT:-16686}:16686' # Jaeger UI
+      - '4317:4317' # OTLP gRPC receiver
+      - '4318:4318' # OTLP HTTP receiver
+    # No healthcheck: the all-in-one image ships no shell/wget to probe with.
+    # It is not a startup dependency for api/worker (trace export is
+    # best-effort), so it is not part of any depends_on condition below.
+
+volumes:
+  postgres-data:
+    name: dms-postgres-data
+  redis-data:
+    name: dms-redis-data
+  nats-data:
+    name: dms-nats-data
