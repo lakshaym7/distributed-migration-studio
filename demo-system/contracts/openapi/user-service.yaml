@@ -1,0 +1,144 @@
+openapi: 3.0.3
+info:
+  title: User Service
+  version: '1.0'
+  description: >
+    Owns user identity data. Publishes UserCreated.v1. Database: demo_users
+    (own schema/credentials — no other service may query it directly).
+servers:
+  - url: http://localhost:4001
+paths:
+  /health/live:
+    get:
+      summary: Process liveness only
+      responses:
+        '200':
+          description: Process is running
+  /health/ready:
+    get:
+      summary: Dependency readiness (PostgreSQL, NATS)
+      responses:
+        '200':
+          description: All dependencies healthy
+        '503':
+          description: At least one dependency unhealthy
+  /v1/users:
+    post:
+      summary: Create a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '200':
+          description: Email already registered — returns the existing user (idempotent by email)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    get:
+      summary: Look up a user by customerId (used by order-service's synchronous customer validation)
+      parameters:
+        - name: customerId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/users/{userId}:
+    get:
+      summary: Retrieve a user by id
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    CreateUserRequest:
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+    User:
+      type: object
+      additionalProperties: false
+      required: [userId, customerId, name, email]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+          description: >
+            Deliberately retained (not accountId) — intentional target of a
+            future customerId -> accountId migration exercised by a later
+            milestone.
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          description: Stable machine-readable error code
+        message:
+          type: string
+          description: Sanitized, user-safe message — never a raw stack trace or connection string
+  responses:
+    BadRequest:
+      description: Validation error — sanitized, stable error shape
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

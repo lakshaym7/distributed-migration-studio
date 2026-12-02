@@ -13,35 +13,57 @@ code never depends on a specific vendor SDK.
 
 ## Current milestone status
 
-**Milestone 2 — Provider-Independent Model Gateway and Ollama
-Integration.** See [`docs/milestones.md`](docs/milestones.md) for the full
-sequence and [`docs/architecture.md`](docs/architecture.md) for how the
-pieces fit together.
+**Milestone 3 — Realistic Distributed E-Commerce Demonstration System.**
+See [`docs/milestones.md`](docs/milestones.md) for the full sequence,
+[`docs/architecture.md`](docs/architecture.md) for how the platform's
+pieces fit together, and [`demo-system/README.md`](demo-system/README.md)
+for the demo system itself.
 
-This milestone adds, on top of Milestone 1's foundation:
+This milestone adds a separate fixture system under `demo-system/` —
+**not part of the product** — five independently-deployable TypeScript
+microservices (user, order, inventory, payment, notification), each with
+its own PostgreSQL database, communicating over HTTP (one synchronous
+customer-validation call) and NATS JetStream (the real async purchase
+saga). It exists to give later milestones (repository analysis, knowledge
+graph, blast-radius prediction, migration planning, failure injection)
+something realistic to analyze and migrate:
+
+- A transactional outbox and an idempotent-consumer inbox pattern, used by
+  every service that publishes or consumes events — honest at-least-once
+  delivery, documented, never papered over as exactly-once.
+- `Idempotency-Key`-protected order creation, a deterministic order state
+  machine, and stock reservation that can never go negative even under
+  concurrent requests.
+- Deterministic, documented failure triggers (`SKU-LOW` for insufficient
+  stock, `SKU-DECLINE` for a payment decline) — no randomness anywhere.
+- Real OpenTelemetry distributed tracing (upgraded `packages/observability`)
+  exported to the existing Jaeger, propagated over both HTTP and NATS event
+  metadata, so one order is traceable across all 4 downstream services.
+- A Docker Compose `demo` profile (additive — `pnpm infra:up` still starts
+  Milestone 1's core infrastructure only) plus three deterministic
+  end-to-end scenario scripts and a three-tier test suite (unit,
+  integration, end-to-end).
+
+On top of Milestone 2's Model Gateway/Ollama integration:
 
 - A real `ModelGateway` service (`packages/model-gateway`) — provider
   registration, capability checks, structured-output validation, correlated
   logging, sanitized typed errors, no automatic fallback to a paid
   provider.
-- `OllamaProvider`, the first real `ModelProvider` implementation, talking
-  to a local Ollama instance over its native HTTP API (no SDK dependency).
-  Supports chat generation, streaming, tool definitions and normalized tool
-  calls, structured JSON output validated against a Zod schema, a
-  documented timeout/cancellation contract, and installed-model discovery.
+- `OllamaProvider`, talking to a local Ollama instance over its native HTTP
+  API (no SDK dependency) — chat generation, streaming, tool calls,
+  structured JSON output, a documented timeout/cancellation contract, and
+  installed-model discovery.
 - Model status folded into `GET /api/v1/system/status`, and a bounded,
-  single-flight-guarded `POST /api/v1/model/diagnostics` endpoint — a fixed,
-  harmless diagnostic request, never an arbitrary-prompt proxy.
-- A "Model Diagnostics" panel in the web dashboard.
-- Validated model configuration in `packages/config`
-  (`MODEL_PROVIDER`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `MODEL_TIMEOUT_MS`,
-  `MODEL_MAX_OUTPUT_TOKENS`).
-- `pnpm model:check` / `pnpm model:smoke` / `pnpm model:test:integration`.
+  single-flight-guarded `POST /api/v1/model/diagnostics` endpoint.
 
-**No paid model API is used or required.** `MODEL_PROVIDER` defaults to
+**No LLM call and no paid API are used or required anywhere in this
+repository**, including the demo system. `MODEL_PROVIDER` defaults to
 `ollama` (free, local) and only `FakeModelProvider` (network-free) and
-`OllamaProvider` are implemented — nothing in this repository imports an
-Anthropic or AWS SDK, and nothing makes a network call to a paid provider.
+`OllamaProvider` are implemented — nothing imports an Anthropic or AWS SDK.
+Payment "authorization" in `demo-system/` is a deterministic local rule, not
+a real payment provider; "notifications" are database rows, not real
+email/SMS.
 
 ## Prerequisites
 
@@ -94,6 +116,33 @@ pnpm infra:logs    # tail logs from all infra containers
 Ports are overridable via environment variables (see `.env.example`);
 defaults are chosen to avoid the most common local conflicts
 (`POSTGRES_PORT=5433` rather than the default 5432).
+
+## Demo system
+
+`demo-system/` is a separate, realistic distributed e-commerce system (5
+microservices, its own databases, HTTP + NATS JetStream event contracts) —
+the fixture later milestones analyze and migrate, not part of the product
+itself. Full detail — including the two-phase migration script, event
+contracts, the order state machine, and known limitations — is in
+[`demo-system/README.md`](demo-system/README.md). Quick start:
+
+```bash
+pnpm infra:up          # Postgres, Redis, NATS, Jaeger (shared with the platform)
+pnpm demo:migrate       # creates each service's role/database + runs its SQL migrations
+pnpm demo:seed          # seeds deterministic product data
+pnpm demo:dev           # tsx watch, all 5 services, on :4001-:4005
+
+pnpm demo:scenario:success             # full successful purchase, end to end, real events
+pnpm demo:scenario:inventory-failure   # deterministic insufficient-stock path
+pnpm demo:scenario:payment-failure     # deterministic payment-decline path
+```
+
+Or fully containerized: `pnpm demo:infra:up` (`docker compose --profile demo
+up -d --build`) starts core infrastructure and all 5 demo services together,
+additive to `pnpm infra:up` — the default (no-profile) compose invocation is
+unchanged from Milestone 1. Building all 5 images at once is the most
+resource-intensive command in this repository; see **Troubleshooting**
+below if it strains a memory-constrained machine.
 
 ## Running Ollama
 
@@ -167,6 +216,10 @@ pnpm test:integration         # requires `pnpm infra:up` first (Postgres/Redis/N
 pnpm model:check              # requires Ollama running + OLLAMA_MODEL installed; checks only, no generation
 pnpm model:smoke              # requires Ollama; makes one small structured generation request
 pnpm model:test:integration   # requires Ollama; live generation, structured output, streaming, tool-call behavior
+
+pnpm demo:test                # unit tests, all demo-system packages — no Docker required
+pnpm demo:test:integration    # requires `pnpm infra:up` + `pnpm demo:migrate` (real Postgres/NATS)
+pnpm demo:test:e2e            # requires the full running demo system, migrated + seeded
 ```
 
 Unit tests use fakes (a fake `DependencyChecker`, a fake NATS/Redis/Postgres,
@@ -209,6 +262,11 @@ pnpm clean           # removes dist/.next/.turbo/node_modules build output
 | Jaeger UI | http://localhost:16686 |
 | NATS monitoring | http://localhost:8222 |
 | Ollama | http://localhost:11434 |
+| Demo: user-service | http://localhost:4001 |
+| Demo: order-service | http://localhost:4002 |
+| Demo: inventory-service | http://localhost:4003 |
+| Demo: payment-service | http://localhost:4004 |
+| Demo: notification-service | http://localhost:4005 |
 
 ## Troubleshooting
 
@@ -254,3 +312,15 @@ pnpm clean           # removes dist/.next/.turbo/node_modules build output
   120000ms) is generous on purpose for a small local model on modest
   hardware, especially on a cold model load. If it's still too short,
   increase it in `.env`.
+- **`pnpm demo:infra:up` makes Docker/your machine unresponsive** —
+  building all 5 demo service images concurrently (`docker compose
+  --profile demo up --build`) is memory- and CPU-intensive; on a
+  memory-constrained machine (especially with Ollama or other heavy apps
+  also running) it can exhaust available RAM and even make Docker
+  Desktop's own API stop responding. If that happens: stop the build,
+  restart Docker Desktop, and prefer the host-process path instead
+  (`pnpm demo:dev`, which runs the same 5 services via `tsx watch` against
+  the same Postgres/NATS/Jaeger containers, without building any images).
+  If you do need the containerized profile, consider building images one
+  service at a time (`docker compose build user-service`, etc.) rather
+  than all 5 at once.

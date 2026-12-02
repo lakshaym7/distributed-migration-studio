@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://distributed-migration-studio/demo-system/contracts/events/InventoryReserved.v1.schema.json",
+  "title": "InventoryReserved.v1",
+  "description": "Published by inventory-service after atomically reserving stock for every line item of an order. Carries unit prices so payment-service can compute a total without querying inventory-service directly. aggregateId is the orderId.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "aggregateId",
+    "occurredAt",
+    "correlationId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "const": "InventoryReserved" },
+    "eventVersion": { "const": 1 },
+    "aggregateId": { "type": "string", "format": "uuid", "description": "orderId" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string" },
+    "causationId": { "type": "string" },
+    "traceparent": { "type": "string" },
+    "producer": { "const": "inventory-service" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["orderId", "customerId", "reservations", "totalAmountCents"],
+      "properties": {
+        "orderId": { "type": "string", "format": "uuid" },
+        "customerId": { "type": "string", "format": "uuid" },
+        "reservations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sku", "quantity", "unitPriceCents"],
+            "properties": {
+              "sku": { "type": "string", "minLength": 1 },
+              "quantity": { "type": "integer", "minimum": 1 },
+              "unitPriceCents": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "totalAmountCents": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

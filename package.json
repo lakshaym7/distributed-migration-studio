@@ -24,6 +24,17 @@
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
     "infra:logs": "docker compose logs -f",
+    "demo:infra:up": "docker compose --profile demo up -d --build",
+    "demo:infra:down": "docker compose --profile demo down",
+    "demo:migrate": "pnpm --filter @demo/system run migrate",
+    "demo:seed": "pnpm --filter @demo/system run seed",
+    "demo:dev": "turbo run dev --filter=\"@demo/*-service\"",
+    "demo:test": "turbo run test --filter=\"@demo/*\"",
+    "demo:test:integration": "pnpm --filter \"@demo/*-service\" run test:integration",
+    "demo:test:e2e": "pnpm --filter @demo/system run test:e2e",
+    "demo:scenario:success": "pnpm --filter @demo/system run scenario:success",
+    "demo:scenario:inventory-failure": "pnpm --filter @demo/system run scenario:inventory-failure",
+    "demo:scenario:payment-failure": "pnpm --filter @demo/system run scenario:payment-failure",
     "clean": "turbo run clean && rimraf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist packages/*/dist apps/web/.next apps/*/.turbo packages/*/.turbo .turbo"
   },
   "devDependencies": {

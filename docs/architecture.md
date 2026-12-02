@@ -1,8 +1,18 @@
 # Architecture
 
-This document describes the system as it exists after **Milestone 2: Provider-
-Independent Model Gateway and Ollama Integration**. It will grow with each
-milestone; it does not describe unbuilt functionality.
+This document describes the system as it exists after **Milestone 3:
+Realistic Distributed E-Commerce Demonstration System**. It will grow with
+each milestone; it does not describe unbuilt functionality.
+
+This document covers the *platform* (`apps/`, `packages/`) built in
+Milestones 1-2. Milestone 3 added a separate fixture system,
+`demo-system/`, documented in its own
+[`demo-system/README.md`](../demo-system/README.md) — service
+responsibilities, data ownership, event contracts, the order saga, the
+outbox/inbox patterns, and tracing all live there rather than being
+duplicated here. This document's **Demo system boundary** section (below)
+covers only how `demo-system/` relates to the platform: what it depends on,
+what depends on it, and why it is architecturally separate.
 
 ## High-level architecture
 
@@ -182,10 +192,35 @@ package exists to protect.
 
 Structured logging (`createLogger`, backed by `pino`) with a
 `withCorrelation({ requestId, runId, agentId, operation })` helper for
-threading correlation fields through log lines, plus a minimal
-OpenTelemetry-shaped `Tracer`/`Span` interface (`createNoopTracer`) that
-mirrors the real OTel API surface without depending on `@opentelemetry/*`.
-See the ADR below for why.
+threading correlation fields through log lines, plus tracing:
+
+- **`createNoopTracer()`** — the original minimal `Tracer`/`Span` interface
+  from Milestone 1, still used wherever a real trace isn't wired up.
+- **`startTracing({ serviceName, otlpEndpoint })`** (Milestone 3) —
+  constructs and starts a real `@opentelemetry/sdk-node` `NodeSDK`,
+  exporting via OTLP/HTTP to Jaeger, with HTTP, **undici** (Node's global
+  `fetch()` runs on undici, not core `http` — `HttpInstrumentation` alone
+  never sees a `fetch()` call), PostgreSQL, and Fastify auto-instrumentation.
+  Must be imported and run before anything else in a process (see each demo
+  service's `src/instrumentation.ts`), so patched modules are patched before
+  first use.
+- **`createOtelTracer(name)`** — a real, OTel-API-backed implementation of
+  the same `Tracer`/`Span` interface `createNoopTracer()` implements, so
+  call sites written against the interface get real spans without changing
+  a line when `startTracing()` is wired up (`demo-system/` uses this;
+  `apps/api`/`apps/worker` still use `createNoopTracer()` — see the ADR
+  below for why the interface predates the real SDK).
+- **`currentTraceparent()` / `contextFromTraceparent(traceparent)`** — W3C
+  trace-context propagation via an explicit `new W3CTraceContextPropagator()`
+  instance (not the OTel API's global propagator), so propagation works
+  correctly in a pure unit test that never calls `startTracing()`. Used to
+  carry trace context over a channel OTel's HTTP instrumentation doesn't
+  reach — NATS event envelopes (`demo-system/shared/src/envelope.ts`'s
+  `traceparent` field).
+
+See the ADR below for why the `Tracer`/`Span` interface predates a real
+OTel SDK dependency, and why it turned out to be the right call once
+Milestone 3 needed one.
 
 ## Ollama adapter
 
@@ -333,6 +368,43 @@ caring which one is active. To keep that true as the codebase grows:
   Ollama runs locally at no cost. Nothing in this repository imports
   `@anthropic-ai/*` or an AWS SDK.
 
+## Demo system boundary
+
+`demo-system/` (Milestone 3) is architecturally separate from the platform
+described everywhere else in this document — it is the *fixture* later
+milestones analyze and migrate, not a component of the product. The
+boundary is deliberately narrow and one-directional:
+
+- **What `demo-system/` depends on**: only `packages/config` (env
+  validation) and `packages/observability` (logging + real tracing) — both
+  generic infrastructure, never product logic. It does not import
+  `packages/model-gateway`, `packages/shared-types`, or any `apps/*` code,
+  and never will; the demo system has no AI/model concerns of its own.
+- **What depends on `demo-system/`**: nothing in `apps/` or `packages/`.
+  Nothing in the platform imports a demo service or `@demo/shared`. The
+  dependency arrow points one way.
+- **Its own package scope, `@demo/*`, is deliberate** — distinct from the
+  platform's `@dms/*` scope, signaling "this is the target system being
+  analyzed," not "this is the platform." `demo-system/shared` (`@demo/shared`)
+  is this system's own home for generic distributed-systems plumbing
+  (event envelope, transactional outbox, idempotent-consumer inbox,
+  JetStream helpers) it needs across all 5 services — never business logic,
+  which stays in each service's own `src/domain/`.
+- **Infrastructure is shared, data is not.** All 5 demo services connect to
+  the same Postgres/NATS/Jaeger containers Milestone 1 already runs (one
+  more container each would burn resources this project explicitly budgets
+  against — see `demo-system/README.md`'s **Known limitations**), but each
+  service gets its own database and least-privilege role inside that one
+  Postgres instance, and its own NATS durable consumer — there is no shared
+  mutable state between services beyond the message bus itself.
+- **Why this matters for later milestones**: the repository analyzer
+  (Milestone 4) needs a realistic multi-service target with real API
+  routes, a real database-per-service story, and real event contracts to
+  parse — building it as a genuinely separate system (own package scope,
+  own dependency graph, no shortcuts back into the platform) is what makes
+  it a valid analysis target rather than a toy that happens to share code
+  with the tool analyzing it.
+
 ## Why a modular backend plus workers, not microservices
 
 The product analyzes *other people's* microservice systems — it does not
@@ -365,3 +437,12 @@ graph engine) needs independent deployment or scaling — not a default.
 | Separate `availabilityTimeoutMs` (default 3s) from generation `timeoutMs` (default 120s) on `OllamaProviderConfig` | A system-status check must return quickly even though a real generation on a small local model is legitimately allowed to take up to two minutes. Reusing one timeout for both would make one of the two cases wrong. |
 | `/api/v1/model/diagnostics` accepts no client-supplied prompt/model/options, and is single-flight guarded | This is a local-development diagnostic, not a production inference endpoint or an arbitrary-prompt proxy. Restricting it to one fixed, server-defined request removes an entire class of misuse, and the single-flight guard stops a double-click from launching redundant local generations. |
 | `model:check`/`model:smoke`/`model:test:integration` invoked via `pnpm --filter`, not `turbo run` | These need to hit a real, possibly slow local model and must never be Turborepo-cached or accidentally swept into the Docker-only `pnpm test:integration`. Bypassing Turbo for these three commands is simpler than teaching the cache to never cache them. |
+| `demo-system/` is a separate `@demo/*`-scoped system depending only on `packages/config`/`packages/observability`, with nothing in the platform depending back on it | Milestone 3's fixture system must be a genuinely independent analysis target for later milestones, not a component coupled into the product's own dependency graph. See **Demo system boundary** above. |
+| Database-per-service (own database + own least-privilege role), all inside the one Postgres container Milestone 1 already runs, rather than 5 separate Postgres containers | Gives each demo service real data isolation (no cross-service FKs, no shared tables) without paying for 5 more containers on a resource-constrained laptop. The isolation is by database/role, not by physical hardware — the tradeoff is documented, not hidden. |
+| Transactional outbox + idempotent-consumer inbox, not a distributed transaction between Postgres and NATS | There is no real two-phase-commit available across those two systems. Accepting and documenting at-least-once delivery (outbox) paired with idempotent consumption (inbox) is the standard, honest way to get reliable delivery without a false exactly-once claim. |
+| Both order-service consumers (`inventory-outcome-consumer.ts`, `payment-outcome-consumer.ts`) share one `applyOrderTransition` helper that locks the order row and treats an illegal transition as a safe no-op | The order state machine (`transition()`) is pure and has no knowledge of persistence; centralizing the lock-then-transition-then-outbox sequence in one place means both consumers get identical illegal-transition-is-a-no-op safety (critical for duplicate/out-of-order delivery) instead of two hand-written copies that could drift. |
+| `notification-service` runs two subject-filtered consumers (`demo.orders.confirmed`, `demo.orders.failed`) rather than one broad `demo.orders.>` consumer with an in-handler event-type guard | Filtering at the JetStream subscription level means an irrelevant `OrderCreated` event never reaches the service at all — no wasted inbox row, no wasted handler invocation — instead of filtering it out after paying the cost of receiving it. |
+| Deterministic failure triggers (`SKU-LOW` for insufficient stock, `SKU-DECLINE` for a payment decline) instead of random/simulated failure rates | Milestone 3 explicitly requires reproducible tests and scenario runs. A random decline rate would make "did the payment-failure path work" a flaky question instead of a deterministic one. |
+| Integration tests call a consumer's `handle()` function directly (inside a manually-managed transaction) instead of publishing a real NATS message and waiting | JetStream's own publish-side dedup window would otherwise mask exactly what these tests exist to prove — that a service's own inbox table rejects a repeated `eventId`. The real NATS path is exercised instead by the end-to-end suite, which drives the running services purely over HTTP. |
+| `ajv-formats` loaded via `createRequire(import.meta.url)` instead of a static `import` | Same class of CJS/ESM interop gap as `ioredis` (Milestone 1) and `@fastify/otel`/`ajv` (Milestone 3, fixed with a named import instead): the package's compiled `.d.ts` uses ESM `export default` syntax while the runtime is CJS-only with a single `module.exports = fn` export, which every attempted `import` form resolved incorrectly. A genuine CJS `require` at runtime sidesteps TypeScript's confused type resolution entirely and matches what the package actually is. |
+| The Docker Compose `demo` profile is additive (`profiles: ['demo']` on all 5 service containers), not a separate compose file | `pnpm infra:up` (no profile) must keep starting exactly Milestone 1's core infrastructure, unchanged, for anyone not working on the demo system. `pnpm demo:infra:up` opts in to both by passing `--profile demo`, without duplicating the postgres/redis/nats/jaeger service definitions in a second file. |

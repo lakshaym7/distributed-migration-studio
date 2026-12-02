@@ -1,0 +1,67 @@
+openapi: 3.0.3
+info:
+  title: Notification Service
+  version: '1.0'
+  description: >
+    Consumes OrderConfirmed.v1 and OrderFailed.v1, records a simulated
+    notification (never a real email/SMS provider), deduplicates repeated
+    events. Database: demo_notifications.
+servers:
+  - url: http://localhost:4005
+paths:
+  /health/live:
+    get:
+      summary: Process liveness only
+      responses:
+        '200':
+          description: Process is running
+  /health/ready:
+    get:
+      summary: Dependency readiness (PostgreSQL, NATS)
+      responses:
+        '200':
+          description: All dependencies healthy
+        '503':
+          description: At least one dependency unhealthy
+  /v1/notifications:
+    get:
+      summary: List recorded notifications for an order, useful for tests
+      parameters:
+        - name: orderId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notifications for the order (usually zero or one)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+components:
+  schemas:
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [notificationId, orderId, customerId, kind, createdAt]
+      properties:
+        notificationId:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+          description: Retained here too — another future customerId -> accountId migration target.
+        kind:
+          type: string
+          enum: [ORDER_CONFIRMED, ORDER_FAILED]
+        createdAt:
+          type: string
+          format: date-time

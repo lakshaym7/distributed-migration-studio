@@ -1,0 +1,85 @@
+openapi: 3.0.3
+info:
+  title: Payment Service
+  version: '1.0'
+  description: >
+    Consumes InventoryReserved.v1, deterministically simulates payment
+    authorization (never a real provider — see demo-system/README.md for the
+    documented decline rule), publishes PaymentAuthorized.v1 or
+    PaymentFailed.v1. No HTTP write endpoints — this service is event-driven
+    only; state is exposed for tests via a read-only endpoint. Database:
+    demo_payments.
+servers:
+  - url: http://localhost:4004
+paths:
+  /health/live:
+    get:
+      summary: Process liveness only
+      responses:
+        '200':
+          description: Process is running
+  /health/ready:
+    get:
+      summary: Dependency readiness (PostgreSQL, NATS)
+      responses:
+        '200':
+          description: All dependencies healthy
+        '503':
+          description: At least one dependency unhealthy
+  /v1/payments/{orderId}:
+    get:
+      summary: Read-only lookup of the authorization record for an order, useful for tests
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Authorization record found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRecord'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    PaymentRecord:
+      type: object
+      additionalProperties: false
+      required: [orderId, customerId, amountCents, status]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+          description: Retained here too — another future customerId -> accountId migration target.
+        amountCents:
+          type: integer
+        status:
+          type: string
+          enum: [AUTHORIZED, DECLINED]
+        authorizationId:
+          type: string
+          format: uuid
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

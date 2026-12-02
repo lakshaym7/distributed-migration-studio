@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://distributed-migration-studio/demo-system/contracts/events/UserCreated.v1.schema.json",
+  "title": "UserCreated.v1",
+  "description": "Published by user-service when a new user is created. aggregateId is the userId.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "eventType",
+    "eventVersion",
+    "aggregateId",
+    "occurredAt",
+    "correlationId",
+    "producer",
+    "payload"
+  ],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "eventType": { "const": "UserCreated" },
+    "eventVersion": { "const": 1 },
+    "aggregateId": { "type": "string", "format": "uuid", "description": "userId" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "correlationId": { "type": "string" },
+    "causationId": { "type": "string" },
+    "traceparent": { "type": "string" },
+    "producer": { "const": "user-service" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["userId", "customerId", "name", "email"],
+      "properties": {
+        "userId": { "type": "string", "format": "uuid" },
+        "customerId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Deliberately retained (not accountId) — target of a future customerId->accountId migration."
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "email": { "type": "string", "format": "email" }
+      }
+    }
+  }
+}

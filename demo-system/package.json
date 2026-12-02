@@ -1,0 +1,30 @@
+{
+  "name": "@demo/system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "migrate": "tsx scripts/migrate.ts",
+    "seed": "tsx scripts/seed.ts",
+    "scenario:success": "tsx scenarios/success.ts",
+    "scenario:inventory-failure": "tsx scenarios/inventory-failure.ts",
+    "scenario:payment-failure": "tsx scenarios/payment-failure.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "clean": "rimraf .turbo"
+  },
+  "dependencies": {
+    "@demo/shared": "workspace:*",
+    "@dms/config": "workspace:*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/pg": "^8.11.10",
+    "dotenv": "^16.4.5",
+    "rimraf": "^6.0.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}

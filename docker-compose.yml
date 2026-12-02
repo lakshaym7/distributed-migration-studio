@@ -72,6 +72,184 @@ services:
     # It is not a startup dependency for api/worker (trace export is
     # best-effort), so it is not part of any depends_on condition below.
 
+  # ---------------------------------------------------------------------------
+  # Demo microservices (demo-system/) — all under the `demo` profile, so the
+  # default `pnpm infra:up` (no profile) still starts core infra only.
+  # `pnpm demo:infra:up` passes `--profile demo` to also build/start these.
+  # Each container connects to the SAME postgres/nats/jaeger containers above
+  # (service-name DNS on the compose network), using its own least-privilege
+  # DB role — see demo-system/README.md. Run `pnpm demo:migrate` and
+  # `pnpm demo:seed` (from the host, against the mapped ports) once the
+  # containers are healthy before exercising the system.
+  # ---------------------------------------------------------------------------
+  user-service:
+    profiles: ['demo']
+    build:
+      context: .
+      dockerfile: demo-system/services/user-service/Dockerfile
+    container_name: dms-demo-user-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      USER_SERVICE_HOST: 0.0.0.0
+      USER_SERVICE_PORT: 4001
+      USER_SERVICE_DB_HOST: postgres
+      USER_SERVICE_DB_PORT: 5432
+      USER_SERVICE_DB_NAME: ${USER_SERVICE_DB_NAME:-demo_users}
+      USER_SERVICE_DB_USER: ${USER_SERVICE_DB_USER:-demo_users_app}
+      USER_SERVICE_DB_PASSWORD: ${USER_SERVICE_DB_PASSWORD:-demo_users_dev_password}
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports:
+      - '${USER_SERVICE_PORT:-4001}:4001'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:4001/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  inventory-service:
+    profiles: ['demo']
+    build:
+      context: .
+      dockerfile: demo-system/services/inventory-service/Dockerfile
+    container_name: dms-demo-inventory-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      INVENTORY_SERVICE_HOST: 0.0.0.0
+      INVENTORY_SERVICE_PORT: 4003
+      INVENTORY_SERVICE_DB_HOST: postgres
+      INVENTORY_SERVICE_DB_PORT: 5432
+      INVENTORY_SERVICE_DB_NAME: ${INVENTORY_SERVICE_DB_NAME:-demo_inventory}
+      INVENTORY_SERVICE_DB_USER: ${INVENTORY_SERVICE_DB_USER:-demo_inventory_app}
+      INVENTORY_SERVICE_DB_PASSWORD: ${INVENTORY_SERVICE_DB_PASSWORD:-demo_inventory_dev_password}
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports:
+      - '${INVENTORY_SERVICE_PORT:-4003}:4003'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:4003/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  payment-service:
+    profiles: ['demo']
+    build:
+      context: .
+      dockerfile: demo-system/services/payment-service/Dockerfile
+    container_name: dms-demo-payment-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PAYMENT_SERVICE_HOST: 0.0.0.0
+      PAYMENT_SERVICE_PORT: 4004
+      PAYMENT_SERVICE_DB_HOST: postgres
+      PAYMENT_SERVICE_DB_PORT: 5432
+      PAYMENT_SERVICE_DB_NAME: ${PAYMENT_SERVICE_DB_NAME:-demo_payments}
+      PAYMENT_SERVICE_DB_USER: ${PAYMENT_SERVICE_DB_USER:-demo_payments_app}
+      PAYMENT_SERVICE_DB_PASSWORD: ${PAYMENT_SERVICE_DB_PASSWORD:-demo_payments_dev_password}
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports:
+      - '${PAYMENT_SERVICE_PORT:-4004}:4004'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:4004/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  notification-service:
+    profiles: ['demo']
+    build:
+      context: .
+      dockerfile: demo-system/services/notification-service/Dockerfile
+    container_name: dms-demo-notification-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      NOTIFICATION_SERVICE_HOST: 0.0.0.0
+      NOTIFICATION_SERVICE_PORT: 4005
+      NOTIFICATION_SERVICE_DB_HOST: postgres
+      NOTIFICATION_SERVICE_DB_PORT: 5432
+      NOTIFICATION_SERVICE_DB_NAME: ${NOTIFICATION_SERVICE_DB_NAME:-demo_notifications}
+      NOTIFICATION_SERVICE_DB_USER: ${NOTIFICATION_SERVICE_DB_USER:-demo_notifications_app}
+      NOTIFICATION_SERVICE_DB_PASSWORD: ${NOTIFICATION_SERVICE_DB_PASSWORD:-demo_notifications_dev_password}
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports:
+      - '${NOTIFICATION_SERVICE_PORT:-4005}:4005'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:4005/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  order-service:
+    profiles: ['demo']
+    build:
+      context: .
+      dockerfile: demo-system/services/order-service/Dockerfile
+    container_name: dms-demo-order-service
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ORDER_SERVICE_HOST: 0.0.0.0
+      ORDER_SERVICE_PORT: 4002
+      ORDER_SERVICE_DB_HOST: postgres
+      ORDER_SERVICE_DB_PORT: 5432
+      ORDER_SERVICE_DB_NAME: ${ORDER_SERVICE_DB_NAME:-demo_orders}
+      ORDER_SERVICE_DB_USER: ${ORDER_SERVICE_DB_USER:-demo_orders_app}
+      ORDER_SERVICE_DB_PASSWORD: ${ORDER_SERVICE_DB_PASSWORD:-demo_orders_dev_password}
+      NATS_URL: nats://nats:4222
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      USER_SERVICE_BASE_URL: http://user-service:4001
+    ports:
+      - '${ORDER_SERVICE_PORT:-4002}:4002'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O-', 'http://localhost:4002/health/live']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
 volumes:
   postgres-data:
     name: dms-postgres-data

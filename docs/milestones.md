@@ -35,12 +35,50 @@ arbitrary prompts), with a frontend panel for both. Extends
 `model:check`/`model:smoke`/`model:test:integration` scripts. Still no
 Anthropic or AWS SDK, no paid API call, no MCP, no agent framework.
 
-## Milestone 3 — Demo Microservice System (planned)
+## Milestone 3 — Realistic Distributed E-Commerce Demonstration System
 
-A small set of intentionally realistic TypeScript microservices (e.g.
-orders, inventory, notifications) with their own APIs, database schemas,
-and event contracts — the fixture system that later milestones analyze,
-graph, and migrate. Not started.
+**Status: complete and verified.** Five independently-deployable TypeScript
+microservices (user, order, inventory, payment, notification) under
+`demo-system/`, each with its own PostgreSQL database and least-privilege
+role, communicating over HTTP (one synchronous customer-validation call)
+and NATS JetStream (the actual purchase saga). This is the fixture system
+later milestones will analyze, graph, and migrate — not part of the product
+itself. See [`demo-system/README.md`](../demo-system/README.md) for full
+detail: service responsibilities, event contracts, the order state machine,
+the transactional outbox and idempotent-consumer (inbox) patterns,
+distributed tracing, commands, and known limitations.
+
+Built: a common versioned event envelope validated by JSON Schema on
+publish/consume; a transactional outbox (business row + outbox row in one
+Postgres transaction, `FOR UPDATE SKIP LOCKED` polling, safe for concurrent
+publisher loops, honest at-least-once semantics); an idempotent-consumer
+inbox pattern (unique constraint on `event_id`, ack only after commit);
+`Idempotency-Key` handling on `POST /v1/orders` (replay-safe, `409` on a
+conflicting body); a deterministic order state machine (`PENDING` →
+`INVENTORY_RESERVED` → `CONFIRMED`/`FAILED`) shared by both of
+order-service's event consumers; stock reservation that can never go
+negative even under concurrent reservations
+(`SELECT ... FOR UPDATE` + a guarded `UPDATE`); deterministic, documented
+failure triggers (`SKU-LOW` for insufficient stock, `SKU-DECLINE` for a
+payment decline) — no randomness anywhere in the system; real OpenTelemetry
+tracing (`packages/observability` upgraded with a real `NodeSDK`) exported
+to the existing Jaeger, propagated over both HTTP (W3C `traceparent`
+header) and events (`traceparent` on the envelope), so one order is
+traceable end-to-end across all four downstream services; explicit,
+independently-tracked SQL migrations per service, applied idempotently by
+`demo-system/scripts/migrate.ts`; a Docker Compose `demo` profile
+(additive — `pnpm infra:up` still starts core infra only) with per-service
+healthchecks and real `service_healthy` readiness dependencies; three
+deterministic end-to-end scenario scripts driving the real async saga
+(success, insufficient inventory, payment decline); and a three-tier test
+suite (unit — no Docker; integration — real Postgres/NATS, direct handler
+invocation for deterministic duplicate-event testing; end-to-end — the full
+running system, real HTTP, real NATS delivery).
+
+No LLM call, no paid API, no repository analysis, no AI agents, and no
+failure injector were part of this milestone — only the seams (bounded
+redelivery, nak/term, readiness, retry-with-backoff) a later
+failure-injection milestone will drive.
 
 ## Milestone 4 — Repository Analyzer (planned)
 

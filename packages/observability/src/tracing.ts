@@ -2,12 +2,12 @@
  * Minimal, OpenTelemetry-shaped tracing seam.
  *
  * This intentionally mirrors the OTel `Tracer`/`Span` naming and shape
- * (name, attributes, start/end, status) without depending on the
- * `@opentelemetry/*` packages. That keeps this package lightweight now while
- * making a future swap to a real OTel SDK-backed Tracer a matter of adding
- * an adapter that satisfies these same interfaces — call sites do not
- * change. Until that adapter exists, `createNoopTracer` is the only
- * implementation and spans are inert.
+ * (name, attributes, start/end, status) without forcing every caller to
+ * depend on the `@opentelemetry/*` packages directly. `createNoopTracer`
+ * remains available for tests and any code that shouldn't emit spans;
+ * `createOtelTracer` (below) is the real SDK-backed adapter — as
+ * anticipated in Milestone 1's ADR, it satisfies this exact interface, so
+ * call sites written against `Tracer`/`Span` never change.
  */
 
 export type SpanAttributeValue = string | number | boolean;
@@ -48,7 +48,7 @@ class NoopTracer implements Tracer {
   }
 }
 
-/** Returns a Tracer that performs no actual tracing. Safe default for Milestone 1. */
+/** Returns a Tracer that performs no actual tracing. Safe default when no OTel SDK is started (e.g. unit tests). */
 export function createNoopTracer(): Tracer {
   return new NoopTracer();
 }

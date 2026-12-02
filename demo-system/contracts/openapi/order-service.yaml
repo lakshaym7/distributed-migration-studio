@@ -1,0 +1,164 @@
+openapi: 3.0.3
+info:
+  title: Order Service
+  version: '1.0'
+  description: >
+    Owns order state and the order state machine. Publishes OrderCreated.v1
+    (transactional outbox), consumes InventoryReserved.v1 /
+    InventoryReservationFailed.v1 / PaymentAuthorized.v1 / PaymentFailed.v1,
+    publishes OrderConfirmed.v1 / OrderFailed.v1. Database: demo_orders.
+servers:
+  - url: http://localhost:4002
+paths:
+  /health/live:
+    get:
+      summary: Process liveness only
+      responses:
+        '200':
+          description: Process is running
+  /health/ready:
+    get:
+      summary: Dependency readiness (PostgreSQL, NATS)
+      responses:
+        '200':
+          description: All dependencies healthy
+        '503':
+          description: At least one dependency unhealthy
+  /v1/orders:
+    post:
+      summary: Create an order
+      description: >
+        Requires an Idempotency-Key header. Repeating the same key with an
+        equivalent request body returns the original result (200, not 201)
+        without creating a second order. Reusing the key with a different
+        request body returns 409.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+        - name: X-Correlation-Id
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+      responses:
+        '201':
+          description: Order accepted (new)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '200':
+          description: Same idempotency key + equivalent request — original result returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Idempotency key reused with a different request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/orders/{orderId}:
+    get:
+      summary: Retrieve an order by id
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    OrderItem:
+      type: object
+      additionalProperties: false
+      required: [sku, quantity]
+      properties:
+        sku:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [customerId, items]
+      properties:
+        customerId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+    Order:
+      type: object
+      additionalProperties: false
+      required: [orderId, customerId, items, state, createdAt]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        customerId:
+          type: string
+          format: uuid
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        state:
+          type: string
+          enum: [PENDING, INVENTORY_RESERVED, CONFIRMED, FAILED]
+          description: See docs/architecture.md for the full state machine and legal transitions.
+        failureReason:
+          type: string
+          enum: [INSUFFICIENT_STOCK, UNKNOWN_SKU, PAYMENT_DECLINED]
+        createdAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+  responses:
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

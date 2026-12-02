@@ -55,6 +55,43 @@ sessions. Read it before making changes.
   boundary for this provider. Keep it that way for future HTTP-based
   providers too.
 
+## Demo system (`demo-system/`)
+
+- `demo-system/` is a fixture — a realistic distributed e-commerce system
+  that later milestones (analyzer, graph, blast radius, migration planning,
+  failure injection) will analyze and migrate. It is not part of the
+  product itself. See `demo-system/README.md` for full details.
+- Each service owns its own PostgreSQL database and least-privilege role.
+  No cross-service foreign keys, no service reading another service's
+  tables. Cross-service references (`customerId`, `orderId`) are plain
+  columns validated at the application layer, never enforced by the
+  database.
+- `demo-system/shared` (`@demo/shared`) holds only generic distributed-
+  systems infrastructure (event envelope, outbox, inbox, JetStream
+  helpers, HTTP client, retry, health) — never domain/business logic.
+  Domain logic lives in each service's own `src/domain/`.
+- Every event crosses the common envelope
+  (`demo-system/shared/src/envelope.ts`) and is validated against its
+  versioned JSON Schema (`demo-system/contracts/events/`) on both publish
+  and consume. A malformed event is rejected (`term()`'d) and logged —
+  never allowed to crash a consumer loop.
+- Business-row writes and their outbox row must be inserted in the same
+  Postgres transaction (`insertOutboxEvent`, same `client`). Never publish
+  to NATS directly from a route handler or event consumer — always through
+  the outbox.
+- Consumers must go through `startConsumerLoop`/`withIdempotentConsumption`
+  (the inbox pattern) — never ack a message before the local transaction
+  that recorded it as processed has committed.
+- This system is at-least-once, not exactly-once, by design — do not "fix"
+  duplicate delivery by trying to make publish+ack atomic across Postgres
+  and NATS. Fix it by keeping consumers idempotent.
+- `customerId` (not `accountId`) is used deliberately throughout the demo
+  system — this is intentional scaffolding for a future migration
+  milestone, not a naming mistake to "clean up".
+- No chaos/failure-injection code belongs in this milestone's scope — only
+  the seams (bounded redelivery, nak/term, readiness, retry-with-backoff)
+  a later milestone will drive.
+
 ## Analysis and generation
 
 - Use deterministic analysis (static parsing, graph traversal, rule-based

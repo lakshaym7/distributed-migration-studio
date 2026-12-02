@@ -23,3 +23,6 @@ export type {
   ModelEnv,
   ModelCliEnv,
 } from './schemas.js';
+
+export { loadDemoServiceEnv } from './demo.js';
+export type { DemoServiceEnv } from './demo.js';

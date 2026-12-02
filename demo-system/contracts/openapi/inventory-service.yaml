@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: Inventory Service
+  version: '1.0'
+  description: >
+    Owns products and stock levels. Consumes OrderCreated.v1 (idempotently),
+    reserves stock atomically, publishes InventoryReserved.v1 or
+    InventoryReservationFailed.v1. Database: demo_inventory.
+servers:
+  - url: http://localhost:4003
+paths:
+  /health/live:
+    get:
+      summary: Process liveness only
+      responses:
+        '200':
+          description: Process is running
+  /health/ready:
+    get:
+      summary: Dependency readiness (PostgreSQL, NATS)
+      responses:
+        '200':
+          description: All dependencies healthy
+        '503':
+          description: At least one dependency unhealthy
+  /v1/inventory/{sku}:
+    get:
+      summary: Read-only stock lookup, useful for tests and scenarios
+      parameters:
+        - name: sku
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InventoryItem'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  schemas:
+    InventoryItem:
+      type: object
+      additionalProperties: false
+      required: [sku, availableQuantity, unitPriceCents]
+      properties:
+        sku:
+          type: string
+        availableQuantity:
+          type: integer
+          minimum: 0
+        unitPriceCents:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
